@@ -301,6 +301,12 @@ def run_training(
         seed,
         training_plan,
     )
+    resume_path = continue_checkpoint
+    if resume and paths.last_checkpoint.is_file():
+        resume_path = paths.last_checkpoint
+    if resume_path is not None:
+        # A full checkpoint already contains all encoder and decoder parameters.
+        model_settings = {**model_settings, "encoder_weights": None}
     model = create_model(
         model_name,
         classes=int(data["num_classes"]),
@@ -316,13 +322,6 @@ def run_training(
         environment_info(), paths.metrics / "training_environment.json"
     )
 
-    resume_path = None
-    resume_history_path = None
-    if continue_checkpoint is not None:
-        resume_path = continue_checkpoint
-        resume_history_path = continue_history
-    elif resume and paths.last_checkpoint.is_file():
-        resume_path = paths.last_checkpoint
     if continue_best is not None:
         shutil.copy2(continue_best, paths.best_checkpoint)
     train_model(
@@ -341,7 +340,7 @@ def run_training(
         num_classes=int(data["num_classes"]),
         ignore_index=int(data["ignore_index"]),
         resume_path=resume_path,
-        resume_history_path=resume_history_path,
+        resume_history_path=continue_history,
     )
     sync_config_epochs(config, paths)
     write_run_config(config, saved_config)

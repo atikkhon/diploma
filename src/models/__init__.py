@@ -6,6 +6,7 @@ from torch import nn
 
 from src.models.deeplabv3plus import build_deeplabv3plus
 from src.models.pspnet import build_pspnet
+from src.models.segformer import build_segformer
 from src.models.unet import build_unet
 
 
@@ -14,6 +15,7 @@ MODEL_BUILDERS: dict[str, ModelBuilder] = {
     "unet": build_unet,
     "deeplabv3plus": build_deeplabv3plus,
     "pspnet": build_pspnet,
+    "segformer": build_segformer,
 }
 
 

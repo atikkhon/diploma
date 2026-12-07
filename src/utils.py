@@ -27,6 +27,30 @@ def seed_everything(seed: int = 42) -> None:
     torch.backends.cudnn.benchmark = False
 
 
+def capture_rng_state(device: torch.device) -> dict[str, Any]:
+    """Capture the process RNGs at an epoch boundary."""
+    algorithm, keys, position, has_gaussian, cached_gaussian = np.random.get_state()
+    return {
+        "python": random.getstate(),
+        "numpy": (algorithm, keys.tolist(), position, has_gaussian, cached_gaussian),
+        "torch": torch.get_rng_state(),
+        "cuda": torch.cuda.get_rng_state_all() if device.type == "cuda" else [],
+    }
+
+
+def restore_rng_state(state: dict[str, Any], device: torch.device) -> None:
+    """Restore CPU RNGs and the CUDA generators available on this runtime."""
+    random.setstate(state["python"])
+    algorithm, keys, position, has_gaussian, cached_gaussian = state["numpy"]
+    np.random.set_state(
+        (algorithm, np.asarray(keys, dtype=np.uint32), position, has_gaussian, cached_gaussian)
+    )
+    torch.set_rng_state(state["torch"].cpu())
+    if device.type == "cuda":
+        for index, generator_state in enumerate(state["cuda"][:torch.cuda.device_count()]):
+            torch.cuda.set_rng_state(generator_state.cpu(), index)
+
+
 def seed_worker(worker_id: int) -> None:
     """Give a deterministic NumPy/Python seed to one DataLoader worker."""
     del worker_id

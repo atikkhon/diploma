@@ -439,7 +439,7 @@ def test_nested_layout_and_label_conversion(tmp_path: Path) -> None:
 
 
 def test_expected_models_are_registered() -> None:
-    assert set(MODEL_BUILDERS) == {"unet", "deeplabv3plus", "pspnet"}
+    assert set(MODEL_BUILDERS) == {"unet", "deeplabv3plus", "pspnet", "segformer"}
 
 
 def test_supported_corruptions_are_deterministic_and_shape_safe(

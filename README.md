@@ -1,7 +1,7 @@
 # Независимые эксперименты сегментации на Cityscapes
 
 Проект обучает и оценивает один запуск одной модели. Сейчас доступны U-Net,
-DeepLabV3+ и PSPNet. Для ручной проверки устойчивости доступны `darkness`,
+DeepLabV3+, PSPNet и SegFormer-B2. Для ручной проверки устойчивости доступны `darkness`,
 `brightness`, `gaussian_blur`, `gaussian_noise`, `jpeg_compression` и `fog`. Каждый запуск имеет
 собственные параметры, checkpoint, CSV и qualitative export, поэтому
 эксперименты не перезаписывают друг друга.
@@ -11,6 +11,40 @@ DeepLabV3+ и PSPNet. Для ручной проверки устойчивос�
 split и проверяют датасет, а раздел 10 загружает общие функции запуска. После этого
 каждая модель имеет собственную сворачиваемую секцию с параметрами, обучением,
 clean-оценкой и отдельными ручными corruption-проверками.
+
+## SegFormer-B2
+
+Конфигурация `configs/segformer_baseline.yaml` использует `smp.Segformer`
+из SMP 0.5.0 и ImageNet-веса энкодера MiT-B2. Декодер и сегментационная
+голова инициализируются с нуля. Весами обученной модели служит
+`best.pt` из собственного Cityscapes run.
+
+Baseline сохраняет протокол практики. Разбиение Cityscapes составляет
+2378 train, 597 dev и 500 official validation. Используются 19 классов,
+`ignore_index=255`, размер 384×192, нормализация ImageNet, 24 эпохи,
+батч 8, AdamW с LR 0.0003 и weight decay 0.0001, seed 0, CUDA AMP и
+детерминированный план без аугментаций. Checkpoint выбирается по максимальному
+dev mIoU. В Colab раздел 15 проверяет состав train по сохранённым планам трёх
+CNN baseline-запусков.
+
+Для Colab выполните разделы 1–10 и 15. При работе без пуша загрузите
+`segformer_colab.patch` в ячейке параметров SegFormer-B2.
+Проверка CUDA и ImageNet-инициализации доступна и из командной строки.
+
+```bash
+python scripts/check_segformer.py
+python scripts/train_model.py --config configs/segformer_baseline.yaml
+python scripts/evaluate_model.py --config configs/segformer_baseline.yaml --condition clean --replace-existing
+python scripts/export_qualitative.py --config configs/segformer_baseline.yaml --indices 29 336 377 --conditions clean
+```
+
+Для локальной проверки без CUDA используйте
+`python scripts/check_segformer.py --device cpu`. Эта проверка использует
+синтетический батч, проверяет logits, loss и шаг AdamW. В Colab она также
+проверяет FP16 AMP и выводит имя GPU и пиковый объём выделенной памяти.
+Clean-оценка сохраняет mIoU, macro Dice, Pixel Accuracy, IoU классов, матрицу
+ошибок, среднее время forward на изображение и пик памяти в прежних форматах.
+Графики обучения, нормированная матрица ошибок и примеры доступны в ноутбуке.
 
 ## Каталоги одного запуска
 

@@ -1,8 +1,10 @@
 """Train and validate segmentation models with global dataset metrics."""
 
 import math
+import os
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 import pandas as pd
@@ -16,6 +18,7 @@ from src.metrics import (
     flatten_metrics,
     update_confusion_matrix,
 )
+from src.utils import capture_rng_state, restore_rng_state
 
 
 def _mixed_precision_enabled(device: torch.device, requested: bool) -> bool:
@@ -155,24 +158,16 @@ def validate(
     return result
 
 
-def _checkpoint_data(
-    model: nn.Module,
-    optimizer: torch.optim.Optimizer,
-    scaler: Any,
-    epoch: int,
-    model_name: str,
-    best_miou: float,
-    config: dict[str, Any],
-) -> dict[str, Any]:
-    return {
-        "epoch": epoch,
-        "model_name": model_name,
-        "model_state_dict": model.state_dict(),
-        "optimizer_state_dict": optimizer.state_dict(),
-        "scaler_state_dict": scaler.state_dict(),
-        "best_miou": best_miou,
-        "config": config,
-    }
+def _save_checkpoint(checkpoint: dict[str, Any], path: Path) -> None:
+    """Keep the previous checkpoint readable if writing the new one fails."""
+    with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as file:
+        temporary_path = Path(file.name)
+    try:
+        with temporary_path.open("wb") as file:
+            torch.save(checkpoint, file)
+        os.replace(temporary_path, path)
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def train_model(
@@ -216,9 +211,7 @@ def train_model(
     if resume_file is not None:
         if not resume_file.is_file():
             raise FileNotFoundError(f"Checkpoint для resume не найден: {resume_file}")
-        checkpoint = torch.load(
-            resume_file, map_location=device, weights_only=False
-        )
+        checkpoint = torch.load(resume_file, map_location="cpu", weights_only=False)
         required_keys = {
             "epoch",
             "model_name",
@@ -268,6 +261,9 @@ def train_model(
             raise FileNotFoundError(
                 f"Для resume необходим CSV истории: {history_source}"
             )
+        if "rng_state" in checkpoint and start_epoch <= epochs:
+            restore_rng_state(checkpoint["rng_state"], device)
+        del checkpoint
         print(
             f"[{model_name}] resume из {resume_file}: "
             f"завершена эпоха {completed_epoch}, следующая {start_epoch}",
@@ -347,32 +343,22 @@ def train_model(
         current_miou = float(dev_result["miou"])
         if not math.isfinite(current_miou):
             raise RuntimeError("Dev mIoU не является конечным числом")
-        if current_miou > best_miou:
+        new_best = current_miou > best_miou
+        if new_best:
             best_miou = current_miou
-            torch.save(
-                _checkpoint_data(
-                    model,
-                    optimizer,
-                    scaler,
-                    epoch,
-                    model_name,
-                    best_miou,
-                    config,
-                ),
-                best_path,
-            )
-        torch.save(
-            _checkpoint_data(
-                model,
-                optimizer,
-                scaler,
-                epoch,
-                model_name,
-                best_miou,
-                config,
-            ),
-            last_path,
-        )
+        checkpoint = {
+            "epoch": epoch,
+            "model_name": model_name,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scaler_state_dict": scaler.state_dict(),
+            "best_miou": best_miou,
+            "config": config,
+            "rng_state": capture_rng_state(device),
+        }
+        if new_best:
+            _save_checkpoint(checkpoint, best_path)
+        _save_checkpoint(checkpoint, last_path)
 
         print(
             f"[{model_name}] epoch {epoch:02d}/{epochs}: "

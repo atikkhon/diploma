@@ -1,7 +1,7 @@
 # Текущий объём проекта
 
 - Датасет: Cityscapes, 19 trainId-классов, `ignore_index=255`.
-- Модели: U-Net, DeepLabV3+ и PSPNet с настраиваемым encoder.
+- Модели: U-Net, DeepLabV3+, PSPNet и SegFormer-B2 с энкодером MiT-B2.
 - Чистая оценка: официальный Cityscapes validation.
 - Искажения: `darkness`, `brightness`, `gaussian_blur`, `gaussian_noise`,
   `jpeg_compression` и `fog`; уровень выбирается вручную.

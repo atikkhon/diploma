@@ -1,0 +1,71 @@
+seed: 0
+
+data:
+  root: data/cityscapes
+  train_images: leftImg8bit/train
+  train_masks: gtFine/train
+  official_val_images: leftImg8bit/val
+  official_val_masks: gtFine/val
+  split_file: data/splits/split_manifest.csv
+  internal_val_size: 0.2
+  num_classes: 19
+  ignore_index: 255
+  image_width: 384
+  image_height: 192
+
+run:
+  name: segformer_b2_01_ep24_lr0003_base_tr_plan
+  kind: baseline
+  source_baseline_run: null
+  output_dir: runs/segformer_b2_01_ep24_lr0003_base_tr_plan
+  model_dir: models/segformer_b2_01_ep24_lr0003_base_tr_plan
+
+model:
+  name: segformer
+  encoder_name: mit_b2
+  encoder_weights: imagenet
+
+training:
+  epochs: 24
+  batch_size: 8
+  num_workers: 2
+  log_interval: 25
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  device: cuda
+  mixed_precision: true
+
+evaluation:
+  batch_size: 8
+
+corruptions:
+  darkness:
+    levels:
+      1: {factor: 0.75}
+      2: {factor: 0.55}
+      3: {factor: 0.35}
+  brightness:
+    levels:
+      1: {factor: 1.25}
+      2: {factor: 1.60}
+      3: {factor: 2.00}
+  gaussian_blur:
+    levels:
+      1: {kernel_size: 3, sigma: 0.7}
+      2: {kernel_size: 5, sigma: 1.2}
+      3: {kernel_size: 9, sigma: 2.0}
+  gaussian_noise:
+    levels:
+      1: {sigma: 5.0}
+      2: {sigma: 10.0}
+      3: {sigma: 20.0}
+  jpeg_compression:
+    levels:
+      1: {quality: 70}
+      2: {quality: 40}
+      3: {quality: 15}
+  fog:
+    levels:
+      1: {alpha: 0.15}
+      2: {alpha: 0.30}
+      3: {alpha: 0.45}
