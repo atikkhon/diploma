@@ -122,9 +122,14 @@ export старых весов не требуют плана и продолж�
 ## Resume после обрыва runtime
 
 1. Снова выполните разделы 1–10.
-2. Укажите прежний `RUN_NAME`.
+2. Укажите прежний `RUN_NAME`. Для SegFormer-B2 укажите прежнее имя в
+   `SEGFORMER_RUN_NAME` и выберите тот же `SEGFORMER_RUN_KIND`.
 3. Задайте `RESUME_TRAINING = True` и `CONTINUE_FROM_RUN = None`.
-4. Запустите train/resume/continue ячейку выбранной модели. Будут загружены
+   Для SegFormer-B2 используйте `SEGFORMER_RESUME = True` и
+   `SEGFORMER_CONTINUE_FROM = None`.
+4. Выполните ячейку параметров модели. Она обновит в `run_config.yaml` пути к
+   Cityscapes, подготовленным маскам и manifest из текущего сеанса Colab.
+5. Запустите train/resume/continue ячейку выбранной модели. Будут загружены
    `last.pt`, optimizer, scaler, история CSV и существующий `training_plan.csv`.
    Порядок будет взят из строк следующей абсолютной эпохи.
 
