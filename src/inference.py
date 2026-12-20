@@ -28,36 +28,40 @@ class InferenceRun:
     checkpoint_epoch: int
 
 
+def read_inference_checkpoint(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Best checkpoint не найден: {path}")
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    if not isinstance(checkpoint, dict) or "model_state_dict" not in checkpoint:
+        raise ValueError(f"Checkpoint не содержит model_state_dict: {path}")
+    if "epoch" not in checkpoint:
+        raise ValueError(f"Checkpoint не содержит epoch: {path}")
+    return checkpoint
+
+
+def restore_inference_model(
+    checkpoint: dict[str, Any],
+    model_settings: dict[str, Any],
+    classes: int,
+    device: torch.device,
+) -> nn.Module:
+    model = create_model(
+        str(model_settings["name"]).lower(),
+        classes=classes,
+        settings={**model_settings, "encoder_weights": None},
+    )
+    model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+    return model.to(device).eval()
+
+
 def load_inference_run(config_path: str | Path) -> InferenceRun:
     """Load one run's best checkpoint exactly as evaluation does."""
     config, project_root, paths = load_run(config_path)
-    if not paths.best_checkpoint.is_file():
-        raise FileNotFoundError(f"Best checkpoint не найден: {paths.best_checkpoint}")
-
-    data = config["data"]
     device = select_device(str(config["training"].get("device", "auto")))
-    checkpoint = torch.load(
-        paths.best_checkpoint,
-        map_location=device,
-        weights_only=False,
+    checkpoint = read_inference_checkpoint(paths.best_checkpoint)
+    model = restore_inference_model(
+        checkpoint, config["model"], int(config["data"]["num_classes"]), device,
     )
-    if not isinstance(checkpoint, dict) or "model_state_dict" not in checkpoint:
-        raise ValueError(
-            f"Checkpoint не содержит model_state_dict: {paths.best_checkpoint}"
-        )
-    if "epoch" not in checkpoint:
-        raise ValueError(f"Checkpoint не содержит epoch: {paths.best_checkpoint}")
-
-    model_settings = dict(config["model"])
-    model_name = str(model_settings["name"]).lower()
-    model_settings["encoder_weights"] = None
-    model = create_model(
-        model_name,
-        classes=int(data["num_classes"]),
-        settings=model_settings,
-    ).to(device)
-    model.load_state_dict(checkpoint["model_state_dict"], strict=True)
-    model.eval()
     return InferenceRun(
         config=config,
         project_root=project_root,
@@ -105,15 +109,24 @@ def build_official_val_dataset(
     return dataset, level
 
 
-def predict_masks(run: InferenceRun, images: torch.Tensor) -> torch.Tensor:
-    """Return trainId predictions for a BCHW tensor."""
+@torch.inference_mode()
+def predict_logits(
+    model: nn.Module, images: torch.Tensor, device: torch.device, use_amp: bool,
+) -> torch.Tensor:
     if images.ndim != 4 or images.shape[1] != 3:
         raise ValueError(f"Ожидался tensor BCHW, получено {tuple(images.shape)}")
-    with torch.inference_mode(), torch.autocast(
-        device_type=run.device.type,
+    with torch.autocast(
+        device_type=device.type,
         dtype=torch.float16,
-        enabled=bool(run.config["training"].get("mixed_precision", True))
-        and run.device.type == "cuda",
+        enabled=use_amp and device.type == "cuda",
     ):
-        predictions = run.model(images.to(run.device)).argmax(dim=1)
-    return predictions.cpu()
+        return model(images.to(device))
+
+
+@torch.inference_mode()
+def predict_masks(run: InferenceRun, images: torch.Tensor) -> torch.Tensor:
+    """Return trainId predictions for a BCHW tensor."""
+    logits = predict_logits(
+        run.model, images, run.device, bool(run.config["training"].get("mixed_precision", True)),
+    )
+    return logits.argmax(dim=1).cpu()

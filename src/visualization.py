@@ -80,9 +80,17 @@ def segmentation_components(
     prediction: torch.Tensor,
 ) -> dict[str, np.ndarray]:
     """Return exact RGB, trainId masks, color masks and prediction overlay."""
-    rgb = denormalize_image(image)
-    target = ground_truth.detach().cpu().numpy()
-    predicted = prediction.detach().cpu().numpy()
+    return rgb_segmentation_components(
+        denormalize_image(image),
+        ground_truth.detach().cpu().numpy(),
+        prediction.detach().cpu().numpy(),
+    )
+
+
+def rgb_segmentation_components(
+    rgb: np.ndarray, target: np.ndarray, predicted: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Build export components from an RGB image in 0..1 at mask resolution."""
     if target.shape != predicted.shape or target.shape != rgb.shape[:2]:
         raise ValueError(
             "Размеры изображения, ground truth и prediction не совпадают: "

@@ -313,6 +313,33 @@ def read_mask(
     return mask
 
 
+def build_resize(width: int, height: int) -> A.Resize:
+    if width <= 0 or height <= 0:
+        raise ValueError("width и height должны быть положительными")
+    return A.Resize(
+        height=height,
+        width=width,
+        interpolation=cv2.INTER_LINEAR,
+        mask_interpolation=cv2.INTER_NEAREST,
+    )
+
+
+def normalization_transforms() -> list[Any]:
+    return [
+        A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+        ToTensorV2(),
+    ]
+
+
+def read_rgb_image(path: Path) -> np.ndarray:
+    if not path.is_file():
+        raise FileNotFoundError(f"Файл изображения не найден: {path}")
+    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError(f"OpenCV не удалось прочитать изображение: {path}")
+    return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+
+
 def build_transform(
     train: bool,
     width: int = 384,
@@ -320,24 +347,7 @@ def build_transform(
 ) -> A.Compose:
     """Build deterministic resize, normalization and tensor conversion."""
     del train
-    if width <= 0 or height <= 0:
-        raise ValueError("width и height должны быть положительными")
-
-    transforms: list[Any] = [
-        A.Resize(
-            height=height,
-            width=width,
-            interpolation=cv2.INTER_LINEAR,
-            mask_interpolation=cv2.INTER_NEAREST,
-        )
-    ]
-    transforms.extend(
-        [
-            A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-            ToTensorV2(),
-        ]
-    )
-    return A.Compose(transforms)
+    return A.Compose([build_resize(width, height), *normalization_transforms()])
 
 
 class CityscapesDataset(Dataset):
@@ -409,18 +419,8 @@ class CityscapesDataset(Dataset):
         if image_corruption is not None or training_plan is not None:
             # Corruption parameters are defined at the model input resolution.
             # The mask participates only in deterministic nearest-neighbour resize.
-            self.corruption_resize = A.Resize(
-                height=height,
-                width=width,
-                interpolation=cv2.INTER_LINEAR,
-                mask_interpolation=cv2.INTER_NEAREST,
-            )
-            self.corruption_normalize = A.Compose(
-                [
-                    A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-                    ToTensorV2(),
-                ]
-            )
+            self.corruption_resize = build_resize(width, height)
+            self.corruption_normalize = A.Compose(normalization_transforms())
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -436,13 +436,7 @@ class CityscapesDataset(Dataset):
         image_id = str(row["image_id"])
         image_path = self.dataset_root / str(row["image_path"])
         mask_path = self.dataset_root / str(row["mask_path"])
-        if not image_path.is_file():
-            raise FileNotFoundError(f"Файл изображения не найден: {image_path}")
-
-        image_bgr = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
-        if image_bgr is None:
-            raise ValueError(f"OpenCV не удалось прочитать изображение: {image_path}")
-        image = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+        image = read_rgb_image(image_path)
         # create_split.py already validates every full-resolution mask once.
         # Repeating np.unique over 2048x1024 pixels here would stall every epoch.
         mask = read_mask(mask_path, validate_values=False)
