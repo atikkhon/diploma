@@ -9,13 +9,16 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from src.dataset import build_resize, normalization_transforms, read_mask, read_rgb_image
+from src.dataset import build_resize, normalization_transforms, read_mask, read_rgb_image, validate_mask
 
 
 REAL_COUNTS = {"fog": {"train": 400, "val": 100}, "night": {"train": 400, "val": 106}}
 REFERENCE_COUNTS = {"fog": {"train": 200, "val": 50}, "night": {"train": 200, "val": 53}}
 INPUT_WIDTH = 384
 INPUT_HEIGHT = 192
+SOURCE_WIDTH = 1920
+SOURCE_HEIGHT = 1080
+CROP_TOP = 120
 
 REFERENCE_MASK_SUFFIXES = (
     "_rgb_ref_anon_gt_labelTrainIds.png",
@@ -152,8 +155,28 @@ def discover_reference_pairs(acdc_root: Path, reference_root: Path) -> list[ACDC
     return pairs
 
 
+def prepare_acdc_input(
+    frame: ACDCFrame,
+    rgb: np.ndarray,
+    mask: np.ndarray,
+    resize: A.Resize,
+    corruption: Callable[[np.ndarray, str], np.ndarray] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Crop the same scene region from RGB and trainIds, then resize and apply synthesis."""
+    if rgb.shape[:2] != mask.shape:
+        raise ValueError(f"Размеры изображения и маски ACDC различаются: {frame.image}, {frame.mask}")
+    if mask.shape != (SOURCE_HEIGHT, SOURCE_WIDTH):
+        raise ValueError(f"Ожидался кадр ACDC {SOURCE_WIDTH}×{SOURCE_HEIGHT}: {frame.image}, shape={mask.shape}")
+    resized = resize(image=rgb[CROP_TOP:], mask=mask[CROP_TOP:])
+    rgb, mask = resized["image"], resized["mask"]
+    validate_mask(mask, frame.mask)
+    if corruption is not None:
+        rgb = corruption(rgb, frame.image_id)
+    return rgb, mask
+
+
 class ACDCDataset(Dataset):
-    """Resize RGB for inference and retain the original one-channel mask."""
+    """Use the cropped ACDC scene region on the Cityscapes evaluation grid."""
 
     def __init__(
         self,
@@ -170,16 +193,12 @@ class ACDCDataset(Dataset):
 
     def __getitem__(self, index: int) -> dict:
         frame = self.frames[index]
-        rgb = read_rgb_image(frame.image)
-        mask = read_mask(frame.mask, validate_values=False)
-        if rgb.shape[:2] != mask.shape:
-            raise ValueError(f"Размеры изображения и маски ACDC различаются: {frame.image}, {frame.mask}")
-        rgb = self.resize(image=rgb)["image"]
-        if self.corruption is not None:
-            rgb = self.corruption(rgb, frame.image_id)
+        rgb, mask = prepare_acdc_input(
+            frame, read_rgb_image(frame.image), read_mask(frame.mask, validate_values=False),
+            self.resize, self.corruption,
+        )
         return {
             "image": self.normalize(image=rgb)["image"],
             "target": torch.from_numpy(mask),
-            "display_rgb": rgb,
             "index": index,
         }
